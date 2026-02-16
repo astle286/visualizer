@@ -1,8 +1,7 @@
-import { exec } from "child_process";
-import util from "util";
+import tcp from "tcp-ping";
+import { promisify } from "util";
 
-const execPromise = util.promisify(exec);
-
+const probe = promisify(tcp.probe);
 const hosts = ["google.com", "cloudflare.com", "github.com"];
 
 export async function GET() {
@@ -10,10 +9,18 @@ export async function GET() {
 
   for (const host of hosts) {
     try {
-      const { stdout } = await execPromise(`ping -c 1 ${host}`);
-      const match = stdout.match(/Average = (\d+)ms/);
-      results[host] = match ? parseFloat(match[1]) : null;
-    } catch {
+      // We check port 443 (HTTPS) which is always open on these sites
+      const isAlive = await probe(host, 443); 
+      
+      // To get actual latency (ms), we can use tcp.ping
+      const pingData = await new Promise((resolve) => {
+        tcp.ping({ address: host, port: 443, attempts: 1 }, (err, data) => {
+          resolve(data.avg);
+        });
+      });
+
+      results[host] = pingData ? Math.round(pingData) : null;
+    } catch (err) {
       results[host] = null;
     }
   }
@@ -22,3 +29,4 @@ export async function GET() {
     headers: { "Content-Type": "application/json" },
   });
 }
+
